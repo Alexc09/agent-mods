@@ -1,6 +1,6 @@
 {
   "name": "setup-pane",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "description": "A side pane, My setup, with tabs for your Claude Code setup: what it cost this week, what is scheduled, your agents, mods, plugins, skills, MCP servers, hooks and settings",
   "author": {
     "name": "Alex"

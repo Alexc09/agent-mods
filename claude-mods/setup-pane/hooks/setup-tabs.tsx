@@ -17,7 +17,7 @@ const inventoryStatusAtom = atom({ plugin: 'setup-pane', key: 'inventoryStatus' 
 const nowAtom = atom({ plugin: 'setup-pane', key: 'now' } as const, 0)
 const setupExpandedAtom = atom({ plugin: 'setup-pane', key: 'setupExpanded' } as const, [] as string[])
 const statusAtom = atom({ plugin: 'setup-pane', key: 'status' } as const, { isScanning: false, error: '' } as CostPaneStatus)
-const summaryAtom = atom({ plugin: 'setup-pane', key: 'summary' } as const, null as CostPaneSummary | null, { shape: 'summary-6' })
+const summaryAtom = atom({ plugin: 'setup-pane', key: 'summary' } as const, null as CostPaneSummary | null, { shape: 'summary-7' })
 const tabAtom = atom({ plugin: 'setup-pane', key: 'tab' } as const, 'overview' as SetupPaneTab)
 
 // The Overview tab and the tabs that list the setup (Agents, Mods & plugins, Skills, MCP, Hooks & settings), from inventory.py.
@@ -42,8 +42,8 @@ export const TAB_LABELS: Record<SetupPaneTab, string> = {
 
 const LOADING = 'Reading your setup…'
 const NOT_IN_NOTE =
-  '"not described in SETUP.md" = the hand-written part of ~/.claude/SETUP.md (your own overview to read) does not explain it yet. Nothing is set from that file.'
-const REFRESH_NOTE = 'Refresh also updates the list that is made for you in ~/.claude/SETUP.md.'
+  '"not described in SETUP.md" = the hand-written part of ~/.agents/SETUP.md (else ~/.claude/SETUP.md), your own overview to read, does not explain it yet. Nothing is set from that file.'
+const REFRESH_NOTE = 'Refresh also updates the list that is made for you in SETUP.md.'
 const AGENTS_NOTE =
   'Agents are the helpers (subagents) the main chat hands work to. "Hand-over rule" = when the main chat picks this one, from ~/.claude/CLAUDE.md. ' +
   'Effort = how hard it thinks. An agent file with no effort line uses the main chat\'s effort when it runs the same model as the main chat, and the model\'s own default (medium) on any other model.'
@@ -60,7 +60,7 @@ const LIST_TABS: Record<'plugins' | 'skills' | 'mcp' | 'hooks', ListCard[]> = {
   skills: [
     {
       key: 'skills', id: 'skills-main', pick: i => i.isInSetupMd, hasTag: false, title: 'Important skills',
-      note: 'The skills your own ~/.claude/SETUP.md describes. On = in ~/.claude/skills, so Claude can use it. Off = moved to ~/.claude/skills-off.',
+      note: 'The skills your own SETUP.md describes. On = in ~/.claude/skills, so Claude can use it. Off = moved to ~/.claude/skills-off.',
     },
     {
       key: 'skills', id: 'skills-other', pick: i => !i.isInSetupMd, hasTag: false, title: 'Other skills',

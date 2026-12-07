@@ -1,4 +1,4 @@
-import type { CostPaneDay, CostPaneHourDay } from '../types'
+import type { CostPaneDay, CostPaneHourDay, CostPaneWeek } from '../types'
 
 // Chart and number helpers of the cost pane: Svg markup for the desktop, block-character bars for the terminal.
 
@@ -87,6 +87,9 @@ export type Chart = { source: string; height: number }
 // The charts' fixed heights, whatever the data, so the pane's layout never changes when only the figures do.
 export const DAY_CHART_HEIGHT = 170
 export const HOUR_CHART_HEIGHT = 160
+export const WEEK_CHART_HEIGHT = 170
+// The By week chart shows the newest weeks only, so each bar keeps room for its figure.
+export const WEEKS_SHOWN = 8
 
 /** One bar per day of the plan week (reset to reset: 8 bars when the reset splits a day, else 7): this week in the accent, last week's same day as a faint bar behind. */
 export function dailySvg(days: CostPaneDay[]): Chart {
@@ -112,6 +115,41 @@ export function dailySvg(days: CostPaneDay[]): Chart {
   })
   out += `<line class="a" x1="0" x2="100%" y1="${base + 0.5}" y2="${base + 0.5}"/>`
   return { source: `${out}</svg>`, height: h }
+}
+
+/** The weeks the By week chart shows: the newest WEEKS_SHOWN, oldest first. */
+export const shownWeeks = (weeks: CostPaneWeek[]) => weeks.slice(-WEEKS_SHOWN)
+
+/** What a week's bar says under its date: "so far" on this week, "partial" on a week whose older logs are gone. */
+export const weekSub = (w: CostPaneWeek) => (w.isCurrent ? 'so far' : w.partial ? 'partial' : '')
+
+/** One bar per plan week (reset to reset), labelled with its first day; this week's label in bold, a partial week's bar faint. */
+export function weeklySvg(weeks: CostPaneWeek[]): Chart {
+  const h = WEEK_CHART_HEIGHT
+  const top = 18
+  const base = h - 32
+  const max = Math.max(1, ...weeks.map(w => w.cost))
+  const slot = 100 / Math.max(1, weeks.length)
+  const bw = slot * 0.5
+  const y = (v: number) => base - ((base - top) * v) / max
+  let out = svgOpenWide(h)
+  weeks.forEach((w, i) => {
+    const cx = slot * i + slot / 2
+    const faint = w.partial ? ' fill-opacity=".45"' : ''
+    if (w.cost > 0) out += `<rect ${barAttrs({ x: cx - bw / 2, y: y(w.cost), w: bw, h: base - y(w.cost) })} rx="2" fill="${ACCENT}"${faint}/>`
+    out += `<text class="t" x="${pct(cx)}" y="${(y(w.cost) - 4).toFixed(1)}" text-anchor="middle">${esc(money(w.cost))}</text>`
+    const edge = i === 0 ? 'left' : i === weeks.length - 1 ? 'right' : ''
+    out += centredText(cx, base + 15, w.label, `t${w.isCurrent ? ' b' : ''}`, edge)
+    const sub = weekSub(w)
+    if (sub) out += centredText(cx, base + 27, sub, 't', edge, ' font-size="9" fill-opacity=".7"')
+  })
+  out += `<line class="a" x1="0" x2="100%" y1="${base + 0.5}" y2="${base + 0.5}"/>`
+  return { source: `${out}</svg>`, height: h }
+}
+
+/** The line under the By week chart: each shown week's cost, oldest first ("24 Oct $8.20 partial · 28 Nov $12 so far"). */
+export function weekFigures(weeks: CostPaneWeek[]): string {
+  return weeks.length ? weeks.map(w => [w.label, money(w.cost), weekSub(w)].filter(Boolean).join(' ')).join(' · ') : 'No weeks yet.'
 }
 
 export const hh = (h: number) => String(h).padStart(2, '0')

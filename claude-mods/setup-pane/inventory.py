@@ -934,6 +934,7 @@ def replace_section(text: str, section: str) -> str:
 
 def write_setup_md(path: str, section: str, reader: Reader) -> bool:
     """Rewrites only the marked section; returns whether the file changed. Atomic: temp file + rename."""
+    path = os.path.realpath(path)  # a linked SETUP.md stays a link
     try:
         with open(path, encoding='utf-8', newline='') as handle:
             old = handle.read()
@@ -972,7 +973,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument('--write-setup-md', action='store_true')
     args = parser.parse_args(argv)
     home = os.path.abspath(os.path.expanduser(args.home))
-    setup_md = args.setup_md or os.path.join(home, '.claude', 'SETUP.md')
+    shared_setup_md = os.path.join(home, '.agents', 'SETUP.md')
+    default_setup_md = shared_setup_md if os.path.isfile(shared_setup_md) else os.path.join(home, '.claude', 'SETUP.md')
+    setup_md = args.setup_md or default_setup_md
     try:
         inventory = build_inventory(home, setup_md)
         if args.write_setup_md:

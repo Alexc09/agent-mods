@@ -63,6 +63,19 @@ export type CostPaneDay = {
   isFuture: boolean
 }
 
+/** One bar of the By week chart: a plan week, from one weekly reset to the next. */
+export type CostPaneWeek = {
+  /** When the week started, epoch seconds. */
+  start: number
+  /** Its first day, local time: "28 Nov". */
+  label: string
+  cost: number
+  /** This plan week, still running. */
+  isCurrent: boolean
+  /** It started before the oldest log Claude Code had not yet deleted, so some of its calls may be missing. */
+  partial: boolean
+}
+
 /** One calendar day (the Mac's local time, midnight to midnight) of the hourly chart. */
 export type CostPaneHourDay = {
   /** "2026-11-23". */
@@ -112,6 +125,13 @@ export type CostPaneSummary = {
   split: { main: { cost: number; share: number }; helpers: { cost: number; share: number; runs: number } }
   /** The plan week's days, reset to reset (see scan.py RESET_WEEKDAY). */
   days: CostPaneDay[]
+  /** Every plan week kept, oldest first: closed weeks from scan.py's history, then last week and this week
+   * (equal to `lastWeek.cost` and `thisWeek.cost`). Empty in scan.py's test mode. */
+  weeks: CostPaneWeek[]
+  /** "26 Oct": the oldest surviving log's last change; a week that started before it is partial. '' when unknown. */
+  logsFromLabel: string
+  /** How long the one-off read of older logs took on this run, seconds; null when it did not run. */
+  backfillSeconds?: number | null
   /** The calendar days with use in this plan week and last week, and today always; oldest first, today last. */
   hourly: CostPaneHourDay[]
   byModel: CostPaneModelRow[]
@@ -263,8 +283,8 @@ declare module 'claude-code' {
       openTasks: string[]
       /** This chat's own cost from $.session.usage(), US dollars; -1 when unknown. */
       chatCost: number
-      /** What the "By day" card shows: the 7 plan days, or the 24 hours of one day. */
-      chartView: 'day' | 'hour'
+      /** What the chart card shows: the 8 bars of the plan week, the 24 hours of one day, or one bar per plan week. */
+      chartView: 'day' | 'hour' | 'week'
       /** The `date` of the day the hourly chart shows; '' for today. */
       hourDay: string
       /** The working folder of the project the person chose in the dropdown; '' for All projects. */

@@ -3,14 +3,14 @@ import type { EngineInterface } from 'claude-code'
 
 import type { CostPaneStatus, CostPaneSummary, CostPaneTaskRow } from '../types'
 import {
-  ACCENT, BLUE, GREY, MODEL_COLOR, barSvg, dailySvg, dayFigures, dayName, hh, hourlySvg, hourlyText, money, splitCells, stackSvg, textBar, topHours,
-  topHoursLine,
+  ACCENT, BLUE, GREY, MODEL_COLOR, barSvg, dailySvg, dayFigures, dayName, hh, hourlySvg, hourlyText, money, shownWeeks, splitCells, stackSvg, textBar,
+  topHours, topHoursLine, weekFigures, weekSub, weeklySvg,
 } from './charts'
 import type { PaneInput } from './pane-input'
 import { ALL, MINUTE, chooseProject, refreshTab, toggle } from './state'
 
 // This file's handles on the pane's state (validate reads each from a const of the file that uses it); state.ts has the same.
-const chartViewAtom = atom({ plugin: 'setup-pane', key: 'chartView' } as const, 'day' as 'day' | 'hour')
+const chartViewAtom = atom({ plugin: 'setup-pane', key: 'chartView' } as const, 'day' as 'day' | 'hour' | 'week')
 const chatCostAtom = atom({ plugin: 'setup-pane', key: 'chatCost' } as const, -1)
 const costExpandedAtom = atom({ plugin: 'setup-pane', key: 'costExpanded' } as const, [] as string[])
 const hourDayAtom = atom({ plugin: 'setup-pane', key: 'hourDay' } as const, '')
@@ -18,13 +18,15 @@ const nowAtom = atom({ plugin: 'setup-pane', key: 'now' } as const, 0)
 const openTasksAtom = atom({ plugin: 'setup-pane', key: 'openTasks' } as const, [] as string[])
 const projectAtom = atom({ plugin: 'setup-pane', key: 'project' } as const, '')
 const statusAtom = atom({ plugin: 'setup-pane', key: 'status' } as const, { isScanning: false, error: '' } as CostPaneStatus)
-const summaryAtom = atom({ plugin: 'setup-pane', key: 'summary' } as const, null as CostPaneSummary | null, { shape: 'summary-6' })
+const summaryAtom = atom({ plugin: 'setup-pane', key: 'summary' } as const, null as CostPaneSummary | null, { shape: 'summary-7' })
 const updatedAtom = atom({ plugin: 'setup-pane', key: 'updatedAt' } as const, 0)
 
 // The Cost tab: what Claude Code cost this plan week at API prices, and where it went.
 
 const SHORT = 5
 const LONG = 15
+
+const CHART_TITLE = { day: 'By day', hour: 'By hour', week: 'By week' } as const
 
 const LOADING = 'Reading your logs (first time takes a minute or two)…'
 const ESTIMATE_NOTE = "Estimate at API prices: what this would cost on the pay-per-token API, not your plan's bill."
@@ -245,8 +247,38 @@ export async function costTab($: EngineInterface, e: PaneInput): Promise<unknown
         )),
       ]
 
-  // The card's toggle: the selected view marked ●, the other dim.
-  const viewButton = (view: 'day' | 'hour', label: string) => (
+  // By week: one bar per plan week, the newest few, with the figures under them.
+  const weeks = shownWeeks(summary.weeks ?? [])
+  const weekAlt = `Cost per plan week, each from ${summary.sinceLabel}: ${weeks
+    .map(w => `week of ${w.label} ${money(w.cost)}${weekSub(w) ? ` (${weekSub(w)})` : ''}`)
+    .join(', ')}`
+  const weekMax = Math.max(1, ...weeks.map(w => w.cost))
+  const weekLabelCells = Math.max(...weeks.map(w => w.label.length), 6)
+  const weekBarCells = Math.max(6, inner - weekLabelCells - 18)
+  const partialNote = weeks.some(w => w.partial) && summary.logsFromLabel
+    ? [dim('weeks-partial', `Partial: logs before ${summary.logsFromLabel} were already deleted.`)]
+    : []
+  const weekly = !weeks.length
+    ? [dim('weeks-none', 'No weeks yet.')]
+    : Svg
+      ? (() => {
+          const drawn = weeklySvg(weeks)
+          return [<Svg key="weeks-chart" source={drawn.source} height={drawn.height} alt={weekAlt} />, dim('weeks-figures', weekFigures(weeks)), ...partialNote]
+        })()
+      : [
+          ...weeks.map((w, i) => (
+            <Box key={`week${i}`} flexDirection="row" width={inner} height={1} gap={1} overflow="hidden">
+              <Text bold={w.isCurrent}>{w.label.padEnd(weekLabelCells)}</Text>
+              <Text color={ACCENT}>{textBar(w.cost / weekMax, weekBarCells).padEnd(weekBarCells)}</Text>
+              <Text color={ACCENT}>{money(w.cost).padStart(6)}</Text>
+              <Text dimColor wrap="truncate-end">{weekSub(w)}</Text>
+            </Box>
+          )),
+          ...partialNote,
+        ]
+
+  // The card's toggle: the selected view marked ●, the others dim.
+  const viewButton = (view: 'day' | 'hour' | 'week', label: string) => (
     <Button key={`view-${view}`} plain dimColor={chartView !== view} onPress={() => update($, chartViewAtom, () => view)}>
       {`${chartView === view ? '●' : '○'} ${label}`}
     </Button>
@@ -271,6 +303,7 @@ export async function costTab($: EngineInterface, e: PaneInput): Promise<unknown
       <Box flexDirection="row" gap={2}>
         {viewButton('day', 'By day')}
         {viewButton('hour', 'By hour')}
+        {viewButton('week', 'By week')}
       </Box>
       {chartView === 'hour' && shown ? (
         <Box key="hours-pick" flexDirection="row" gap={2}>
@@ -395,7 +428,7 @@ export async function costTab($: EngineInterface, e: PaneInput): Promise<unknown
     picker,
     errorLine,
     section('week', summary.project ? `Cost this week · ${summary.project.label} (estimate at API prices)` : 'Cost this week (estimate at API prices)', head),
-    section('days', chartView === 'hour' ? 'By hour' : 'By day', [viewToggle, ...(chartView === 'hour' ? hourly : daily)]),
+    section('days', CHART_TITLE[chartView], [viewToggle, ...(chartView === 'hour' ? hourly : chartView === 'week' ? weekly : daily)]),
     section('split', 'Where it went', where),
     section('types', 'By helper agent type', types),
     section('tasks', 'Most expensive tasks', tasks),

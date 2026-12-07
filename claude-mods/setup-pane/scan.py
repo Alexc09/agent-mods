@@ -8,6 +8,10 @@ Default mode: "this week" is the last plan reset (RESET_WEEKDAY at RESET_HOUR_UT
 A cache in --data keeps, per file, how far it was read, and the per-call records of the two
 weeks; a refresh reads only the new bytes. A lock file keeps two chats from scanning at once.
 
+Week history: each plan week's cost per project working folder is kept in the cache. A week is frozen
+there when it falls out of the two weeks of records, so the By week chart outlives Claude Code's log
+cleanup (about 30 days). The first run with no history reads every log still on disk, once.
+
 Test mode: --since/--until (ISO) total one range with no cache.
 
 A task is one message the person typed in a main chat plus everything it caused until their
@@ -22,7 +26,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
 BASE = os.path.expanduser("~/.claude/projects")
-CACHE_VERSION = 3
+CACHE_VERSION = 3  # the week history keys are optional: a cache without them gets them from one backfill
+WEEK = 7 * 86400
 
 # When the weekly plan week starts: a weekday (0 = Monday ... 5 = Saturday, 6 = Sunday) and an hour in UTC.
 # Set these to your own plan's weekly reset, shown in Claude's usage settings.
@@ -187,6 +192,9 @@ class Store:
 
     def __init__(self, raw=None):
         raw = raw if raw and raw.get("v") == CACHE_VERSION else {}
+        # The week history is per plan week, so a changed reset starts the cache over.
+        # A cache that does not say its reset was made with Saturday 10:00 UTC.
+        raw = raw if raw.get("reset", [5, 10]) == [RESET_WEEKDAY, RESET_HOUR_UTC] else {}
         self.files = raw.get("files", {})        # path -> [inode, offset, task key the file is in]
         self.sessions = raw.get("sessions", {})  # sid -> [project, date, custom title, ai title, main chat's cwd]
         self.tasks = raw.get("tasks", {})        # task key -> [sid, ts, first 10 words, first 2,000 characters]
@@ -195,10 +203,14 @@ class Store:
         self.recs = raw.get("recs", [])          # [ts, key, sid, agent ("" = main), is_sub, family, effort, cost, task]
         self.seen = {r[1] for r in self.recs}
         self.unpriced = set(raw.get("unpriced", []))
+        self.weeks = raw.get("weeks", {})        # closed week's start epoch (str) -> {project cwd: cost}
+        self.hist_end = raw.get("histEnd")       # weeks before this start are in `weeks`; None = no history yet
+        self.logs_from = raw.get("logsFrom")     # oldest log file's last change when the history was backfilled
 
     def dump(self):
-        return {"v": CACHE_VERSION, "files": self.files, "sessions": self.sessions, "tasks": self.tasks,
-                "agents": self.agents, "tools": self.tools, "recs": self.recs, "unpriced": sorted(self.unpriced)}
+        return {"v": CACHE_VERSION, "reset": [RESET_WEEKDAY, RESET_HOUR_UTC], "files": self.files, "sessions": self.sessions, "tasks": self.tasks,
+                "agents": self.agents, "tools": self.tools, "recs": self.recs, "unpriced": sorted(self.unpriced),
+                "weeks": self.weeks, "histEnd": self.hist_end, "logsFrom": self.logs_from}
 
     def drop_file(self, sid, agent):
         keep = [r for r in self.recs if not (r[2] == sid and r[3] == agent)]
@@ -318,7 +330,7 @@ def scan_file(path, start, task, lo, hi, store):
 
 
 def day_label(ts):
-    return time.strftime("%-d %b", time.localtime(ts)) if ts else ""
+    return shown(ts, "%-d %b") if ts else ""
 
 
 def when_label(ts):
@@ -667,6 +679,62 @@ def summarise(store, lo, hi, prev_lo=None, now=None):
     }
 
 
+def week_costs(store, lo, hi):
+    """{week start (str): {project cwd: cost}} for every plan week from `lo` to `hi` (both reset times),
+    empty weeks too, from the store's records."""
+    cwd_of = rec_cwd(store)
+    out = {str(int(s)): defaultdict(float) for s in range(int(lo), int(hi), WEEK)}
+    for r in store.recs:
+        if lo <= r[0] < hi:
+            out[str(int(lo + (r[0] - lo) // WEEK * WEEK))][cwd_of(r)] += r[7]
+    return {k: {c: round(v, 6) for c, v in w.items()} for k, w in out.items()}
+
+
+def backfill_history(store, prev_lo):
+    """No week history yet: read every log still on disk, in a store of its own (the main cache's read
+    offsets stay as they were), and keep each closed week before `prev_lo`, from the week of the oldest
+    call found. Claude Code deletes a log whose last change is older than its cleanup age, so only calls
+    from the oldest surviving log's last change on are surely complete: earlier weeks are flagged partial."""
+    files = log_files(0)
+    if not files:
+        store.hist_end, store.logs_from = prev_lo, prev_lo
+        return
+    logs_from = min(st.st_mtime for _, st in files)
+    gap = Store()
+    scan_into(gap, 0, prev_lo, use_offsets=False)
+    backfill_cwds(gap)
+    if gap.recs:
+        first = last_reset(min(r[0] for r in gap.recs))
+        for k, w in week_costs(gap, first, prev_lo).items():
+            store.weeks.setdefault(k, w)
+    store.hist_end, store.logs_from = prev_lo, round(logs_from)
+
+
+def freeze_weeks(store, prev_lo):
+    """Weeks from the history's end to `prev_lo` have closed and are about to leave the records: keep their
+    totals. The records hold them whole: the last run kept every call from `hist_end` on, and this run's
+    scan read every byte added since from `hist_end` on."""
+    if store.hist_end is None or store.hist_end >= prev_lo:
+        return
+    for k, w in week_costs(store, store.hist_end, prev_lo).items():
+        store.weeks.setdefault(k, w)
+    store.hist_end = prev_lo
+
+
+def week_list(store, prev_lo, project, last_cost, this_cost):
+    """The By week chart's weeks, oldest first: each frozen week, then last week and this week, whose
+    figures are the summary's own. `project` is the chosen project's working folder, or None for all."""
+    logs_from = store.logs_from or 0
+    row = lambda s, cost, cur: {"start": int(s), "label": day_label(s), "cost": round(cost, 2), "isCurrent": cur,
+                                "partial": s < logs_from}
+    rows = []
+    for k in sorted(store.weeks, key=int):
+        s, w = int(k), store.weeks[k]
+        if s < prev_lo:
+            rows.append(row(s, w.get(project, 0.0) if project is not None else sum(w.values()), False))
+    return rows + [row(prev_lo, last_cost, False), row(prev_lo + WEEK, this_cost, True)]
+
+
 def pick_project(store, projects, cwd):
     """Filter the store to `cwd` when it is a project with use in either week; returns its list row, or
     None (all projects) when none was asked for or it has no use left."""
@@ -677,9 +745,59 @@ def pick_project(store, projects, cwd):
 
 
 def labels(lo, nxt):
-    since = time.strftime("%a %H:%M", time.localtime(lo))
-    resets = time.strftime("%a %-d %b, %H:%M", time.localtime(nxt))
+    since = shown(lo, "%a %H:%M")
+    resets = shown(nxt, "%a %-d %b, %H:%M")
     return since, resets
+
+
+def weekly(data, project_cwd, now):
+    """Default mode: refresh the cache in `data` and summarise this plan week and last week as of `now`."""
+    os.makedirs(data, exist_ok=True)
+    lock = open(os.path.join(data, "scan.lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)  # another chat's scan finishes first; ours is then quick
+    cache_path = os.path.join(data, "cache.json")
+    try:
+        with open(cache_path) as fh:
+            raw = json.load(fh)
+    except Exception:
+        raw = None
+    store = Store(raw)
+    lo = last_reset(now)
+    prev_lo = lo - WEEK
+    backfill_seconds = None
+    if store.hist_end is None:
+        t0 = time.time()
+        backfill_history(store, prev_lo)
+        backfill_seconds = round(time.time() - t0, 2)
+    # From the history's end, so a week that closed since the last run is read whole before it is frozen.
+    opened, read_bytes = scan_into(store, min(store.hist_end, prev_lo), now + 86400, use_offsets=True)
+    backfill_cwds(store)
+    freeze_weeks(store, prev_lo)
+    store.recs = [r for r in store.recs if r[0] >= prev_lo]  # the week before last is in the history now
+    store.seen = {r[1] for r in store.recs}
+    used = {r[2] for r in store.recs}
+    store.files = {p: v for p, v in store.files.items() if os.path.exists(p)}
+    current = {v[2] for v in store.files.values() if len(v) > 2 and v[2]}
+    store.tasks = {k: v for k, v in store.tasks.items() if v[0] in used or k in current}
+    store.tools = {k: v for k, v in store.tools.items() if v[0] in used}
+    keep = used | {v[0] for v in store.tasks.values()}
+    store.sessions = {k: v for k, v in store.sessions.items() if k in keep}
+    store.agents = {k: v for k, v in store.agents.items() if k.split("/")[0] in used}
+    tmp = cache_path + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(store.dump(), fh, separators=(",", ":"))
+    os.replace(tmp, cache_path)
+    projects = project_list(store, lo, prev_lo)
+    project = pick_project(store, projects, project_cwd)  # after the save: the cache keeps every project
+    out = summarise(store, lo, now + 86400, prev_lo, now)
+    out["thisWeek"]["end"] = now
+    out["sinceLabel"], out["resetLabel"] = labels(lo, lo + WEEK)
+    out["nextReset"] = lo + WEEK
+    out["weeks"] = week_list(store, prev_lo, project["cwd"] if project else None,
+                             out["lastWeek"]["cost"], out["thisWeek"]["cost"])
+    out["logsFromLabel"] = day_label(store.logs_from or 0)
+    out["backfillSeconds"] = backfill_seconds
+    return out, projects, project, opened, read_bytes
 
 
 def main():
@@ -700,43 +818,11 @@ def main():
         projects = project_list(store, lo, None)
         project = pick_project(store, projects, a.project)
         out = summarise(store, lo, hi)
+        out["weeks"], out["logsFromLabel"] = [], ""
     else:
         if not a.data:
             raise SystemExit("--data is required without --since")
-        os.makedirs(a.data, exist_ok=True)
-        lock = open(os.path.join(a.data, "scan.lock"), "w")
-        fcntl.flock(lock, fcntl.LOCK_EX)  # another chat's scan finishes first; ours is then quick
-        cache_path = os.path.join(a.data, "cache.json")
-        try:
-            with open(cache_path) as fh:
-                raw = json.load(fh)
-        except Exception:
-            raw = None
-        store = Store(raw)
-        lo = last_reset(now)
-        prev_lo = lo - 7 * 86400
-        store.recs = [r for r in store.recs if r[0] >= prev_lo]  # the week before last is gone
-        store.seen = {r[1] for r in store.recs}
-        opened, read_bytes = scan_into(store, prev_lo, now + 86400, use_offsets=True)
-        used = {r[2] for r in store.recs}
-        store.files = {p: v for p, v in store.files.items() if os.path.exists(p)}
-        current = {v[2] for v in store.files.values() if len(v) > 2 and v[2]}
-        store.tasks = {k: v for k, v in store.tasks.items() if v[0] in used or k in current}
-        store.tools = {k: v for k, v in store.tools.items() if v[0] in used}
-        keep = used | {v[0] for v in store.tasks.values()}
-        store.sessions = {k: v for k, v in store.sessions.items() if k in keep}
-        store.agents = {k: v for k, v in store.agents.items() if k.split("/")[0] in used}
-        backfill_cwds(store)
-        tmp = cache_path + ".tmp"
-        with open(tmp, "w") as fh:
-            json.dump(store.dump(), fh, separators=(",", ":"))
-        os.replace(tmp, cache_path)
-        projects = project_list(store, lo, prev_lo)
-        project = pick_project(store, projects, a.project)  # after the save: the cache keeps every project
-        out = summarise(store, lo, now + 86400, prev_lo, now)
-        out["thisWeek"]["end"] = now
-        out["sinceLabel"], out["resetLabel"] = labels(lo, lo + 7 * 86400)
-        out["nextReset"] = lo + 7 * 86400
+        out, projects, project, opened, read_bytes = weekly(a.data, a.project, now)
     out["projects"] = projects
     out["project"] = project
     out["generatedAt"] = now
