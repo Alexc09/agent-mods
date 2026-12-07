@@ -1,0 +1,54 @@
+{
+  "manifestVersion": 2,
+  "id": "reflect",
+  "name": "Reflect",
+  "version": "0.1.0",
+  "description": "When you correct an agent Orca runs (Claude, Codex, Antigravity, Kimi, Hermes, Amp, Claude Agent Teams), offers to save the fix as a lasting rule: in this project's AGENTS.md or, for all agents, in ~/.agents/AGENTS.md. A Claude model, run on your Claude login, drafts the rule.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "reflect",
+        "title": "Reflect",
+        "icon": "lightbulb",
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ],
+    "events": [
+      { "on": "agent.status.changed" }
+    ],
+    "settings": [
+      {
+        "key": "model",
+        "title": "Model that words the rule",
+        "description": "Reflect reads your last message when an agent finishes. If it looks like a correction, it asks this Claude model once, on your Claude subscription (never an API key). Haiku is the cheapest.",
+        "type": "string",
+        "default": "haiku",
+        "enum": ["haiku", "sonnet", "opus"],
+        "enumLabels": ["Haiku (cheapest)", "Sonnet", "Opus (most expensive)"]
+      },
+      {
+        "key": "customModel",
+        "title": "Other model id (optional)",
+        "description": "A full Claude model id, such as claude-haiku-5-5. When set, it is used instead of the choice above. Leave empty to use the choice above.",
+        "type": "string",
+        "default": "",
+        "maxLength": 80,
+        "placeholder": "claude-haiku-5-5"
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "agent:read" },
+    { "kind": "workspace:read" },
+    { "kind": "notifications:show" },
+    { "kind": "storage:own" },
+    { "kind": "settings:own" }
+  ]
+}

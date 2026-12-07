@@ -1,0 +1,45 @@
+{
+  "hints": [
+    "\\bno\\b",
+    "\\bdon'?t\\b",
+    "\\bdo not\\b",
+    "\\bnever\\b",
+    "\\bstop\\b",
+    "\\binstead\\b",
+    "\\bi said\\b",
+    "\\bwrong\\b",
+    "\\btoo (long|short|much|many|wordy|formal|casual)\\b",
+    "\\bshorter\\b",
+    "\\bnot like that\\b",
+    "\\balways\\b",
+    "\\buse\\b.{1,40}\\bnot\\b",
+    "\\bremove\\b",
+    "\\bavoid\\b"
+  ],
+  "correctionMaxChars": 1500,
+  "replyMaxChars": 1500,
+  "saidShownChars": 240,
+  "offersKept": 20,
+  "offersShown": 5,
+  "savedShownMs": 8000,
+  "modelTimeoutMs": 60000,
+  "heading": "## Rules from corrections",
+  "sharedFile": "~/.agents/AGENTS.md",
+  "claudeModPlugin": "reflect@my-mods",
+  "noProjectFolders": [
+    "~",
+    "~/Library/Application Support/Claude/scratch-workspaces",
+    "~/Library/Application Support/orca/chat-scratch",
+    "~/.claude"
+  ],
+  "models": [
+    "haiku",
+    "sonnet",
+    "opus"
+  ],
+  "claudePaths": [
+    "~/.local/bin/claude",
+    "/opt/homebrew/bin/claude",
+    "/usr/local/bin/claude"
+  ]
+}

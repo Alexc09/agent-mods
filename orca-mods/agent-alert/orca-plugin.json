@@ -1,0 +1,48 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-alert",
+  "name": "Agent Alert",
+  "version": "0.1.0",
+  "description": "Tells you when an agent chat waits for you (any Claude chat on this computer, and Codex, Antigravity and every other agent Orca runs): a status bar item, a notification, and a panel with Go.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "agent-alert",
+        "title": "Agent Alert",
+        "icon": "bell",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "agent-alert.go-first",
+        "title": "Agent Alert: Open the first chat that needs you"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "waiting",
+        "text": "Agent Alert",
+        "icon": "bell",
+        "tone": "warning",
+        "command": "agent-alert.go-first"
+      }
+    ],
+    "events": [
+      { "on": "agent.status.changed" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "notifications:show" },
+    { "kind": "agent:read" },
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" }
+  ]
+}

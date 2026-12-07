@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 2,
+  "id": "my-setup",
+  "name": "My setup",
+  "version": "0.1.0",
+  "description": "Shows your whole coding-agent setup in one sidebar panel: the agents, plugins, skills, MCP servers and hooks of Claude Code, Codex, Hermes, Gemini, Orca and other tools, their estimated cost, and their scheduled jobs. Read only.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "my-setup",
+        "title": "My setup",
+        "icon": "blocks",
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "automation:read"
+    }
+  ]
+}

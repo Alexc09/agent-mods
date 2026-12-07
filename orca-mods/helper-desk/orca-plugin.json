@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 2,
+  "id": "helper-desk",
+  "name": "Helper Desk",
+  "version": "0.3.1",
+  "description": "Shows the agent chat whose tab is open in Orca (Claude, Codex, Gemini and more) with its steps and plan, its helper agents and the agents it launched, and the project checklist.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "helper-desk",
+        "title": "Helper Desk",
+        "icon": "agent",
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ],
+    "events": [
+      { "on": "workspace.changed" },
+      { "on": "agent.status.changed" }
+    ],
+    "hooks": [
+      { "event": "agent.tool.after" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "agent:read" }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 2,
+  "id": "my-plugins",
+  "name": "My plugins",
+  "version": "0.1.0",
+  "description": "Lists the plugins you made yourself, for every coding tool (your Claude mods, your Orca plugins and others), and turns each one on or off the way that tool does.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "my-plugins",
+        "title": "My plugins",
+        "icon": "blocks",
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ]
+  },
+  "capabilities": []
+}

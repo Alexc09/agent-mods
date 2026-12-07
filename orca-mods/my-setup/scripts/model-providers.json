@@ -1,0 +1,24 @@
+{
+  "_readme": "Which company made each model, for the Cost tab's provider buttons (All, Anthropic, OpenAI, ...). The Cost tab groups use by the MODEL's maker, not by the app that ran it: Hermes running a Claude model counts under Anthropic. usage.py lowercases a model name and takes the first rule below whose text it contains (\"contains\") or starts with (\"startsWith\"). A model no rule matches counts under \"other\". To add a maker: add it to \"providers\" (id: the label its button shows) and add its rules. Claude Code's own logs are all Anthropic models, so they need no rule.",
+  "providers": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "google": "Google",
+    "moonshot": "Moonshot (Kimi)",
+    "xai": "xAI (Grok)",
+    "other": "Other"
+  },
+  "rules": [
+    { "contains": "claude", "provider": "anthropic" },
+    { "startsWith": "opus", "provider": "anthropic" },
+    { "startsWith": "sonnet", "provider": "anthropic" },
+    { "startsWith": "haiku", "provider": "anthropic" },
+    { "startsWith": "fable", "provider": "anthropic" },
+    { "startsWith": "mythos", "provider": "anthropic" },
+    { "contains": "gpt-", "provider": "openai" },
+    { "startsWith": "codex", "provider": "openai" },
+    { "contains": "gemini", "provider": "google" },
+    { "contains": "kimi", "provider": "moonshot" },
+    { "contains": "grok", "provider": "xai" }
+  ]
+}

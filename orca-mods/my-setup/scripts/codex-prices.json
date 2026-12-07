@@ -1,0 +1,117 @@
+{
+  "_readme": "Codex model prices in US dollars per 1 million tokens, for the Cost tab's Codex estimate. Codex logs carry tokens, not dollars. Each model: input (uncached input), cachedInput, output (Codex's output_tokens already include reasoning tokens), and \"long\": the same three prices for a request with more than longContextAbove input tokens (cached input included, as OpenAI counts it), which then costs the long prices for the whole request. A model without \"long\" prices its long requests as $0 and the Cost tab says so; never guess them. Codex logs count cache_write_input_tokens but not which write price (30m or 12h) applies, so writes are not priced. A model missing here (for example codex-auto-review) is shown as tokens only, never guessed. Long prices and the 272K rule checked 2026-11-30.",
+  "longContextAbove": 272000,
+  "models": {
+    "gpt-6.2-astra": {
+      "input": 8.0,
+      "cachedInput": 0.4,
+      "output": 40.0,
+      "long": {
+        "input": 16.0,
+        "cachedInput": 0.8,
+        "output": 60.0
+      }
+    },
+    "gpt-6.2-sol": {
+      "input": 2.0,
+      "cachedInput": 0.1,
+      "output": 10.0,
+      "long": {
+        "input": 4.0,
+        "cachedInput": 0.2,
+        "output": 15.0
+      }
+    },
+    "gpt-6-astra": {
+      "input": 10.0,
+      "cachedInput": 1.0,
+      "output": 50.0,
+      "long": {
+        "input": 20.0,
+        "cachedInput": 2.0,
+        "output": 75.0
+      }
+    },
+    "gpt-6.1-sol": {
+      "input": 2.0,
+      "cachedInput": 0.1,
+      "output": 10.0,
+      "long": {
+        "input": 4.0,
+        "cachedInput": 0.2,
+        "output": 15.0
+      }
+    },
+    "gpt-6.1-terra": {
+      "input": 1.0,
+      "cachedInput": 0.05,
+      "output": 5.0,
+      "long": {
+        "input": 2.0,
+        "cachedInput": 0.1,
+        "output": 7.5
+      }
+    },
+    "gpt-6-luna": {
+      "input": 0.1,
+      "cachedInput": 0.01,
+      "output": 0.5,
+      "long": {
+        "input": 0.2,
+        "cachedInput": 0.02,
+        "output": 0.75
+      }
+    },
+    "gpt-6-sol": {
+      "input": 2.0,
+      "cachedInput": 0.2,
+      "output": 10.0,
+      "long": {
+        "input": 4.0,
+        "cachedInput": 0.4,
+        "output": 15.0
+      }
+    },
+    "gpt-5.6-sol": {
+      "input": 4.0,
+      "cachedInput": 0.4,
+      "output": 20.0,
+      "long": {
+        "input": 8.0,
+        "cachedInput": 0.8,
+        "output": 30.0
+      }
+    },
+    "gpt-5.6-terra": {
+      "input": 2.0,
+      "cachedInput": 0.2,
+      "output": 12.0,
+      "long": {
+        "input": 4.0,
+        "cachedInput": 0.4,
+        "output": 18.0
+      }
+    },
+    "gpt-5.6-luna": {
+      "input": 0.2,
+      "cachedInput": 0.02,
+      "output": 1.2,
+      "long": {
+        "input": 0.4,
+        "cachedInput": 0.04,
+        "output": 1.8
+      }
+    },
+    "gpt-5.5": {
+      "input": 5.0,
+      "cachedInput": 0.5,
+      "output": 30.0,
+      "long": {
+        "input": 10.0,
+        "cachedInput": 1.0,
+        "output": 45.0
+      }
+    }
+  },
+  "_source": "https://developers.openai.com/api/docs/pricing, checked 2026-11-30 against the page's Standard table, both Context length settings: Short (\u2264272K input tokens) and Long (>272K input tokens). Every price here matched. The model pages say the rule: gpt-6.2-sol 'For requests with more than 272K input tokens, input and cache rates double and output costs 1.5 times the short-context rate for the full request'; gpt-5.5 'prompts with >272K input tokens are priced at 2x input and 1.5x output'. 272K is taken as 272,000. The page says GPT-5.6 Sol's promotional pricing ends 2026-11-30: check gpt-5.6-sol again after that date. codex-auto-review is not on the page, so it stays unpriced."
+}
