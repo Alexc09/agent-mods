@@ -2,16 +2,24 @@
 
 An Orca sidebar panel for the agent chat whose tab is open: its steps, its plan and the project's checklist. It works with Claude, Codex, Gemini, Antigravity, Kimi, Hermes and Amp.
 
+Agents from different command-line tools show side by side. Here one Claude chat started three helpers through Orca: Antigravity (Gemini), Codex (GPT) and Claude.
+
+<img src="screenshots/agents.png" width="420" alt="Helper Desk in Orca: the main Claude chat, with an Antigravity (Gemini), a Codex (GPT) and a Claude agent working under it">
+
 ## What it shows
 
 - **The chat:** one card with a pixel mascot, the title, model, state (working, waiting for you, done), the last steps and the time. A purple bar shows the agent's plan. Tokens and cost show when the agent logs them.
 - **Chat list:** with two or more chats in the workspace, a list to pick another one.
 - **Checklist tab:** the workspace's `TODO.md`, else `RESUME.md`, grouped into waiting on you, in progress, to do and done. It looks for sections named "To do", "In progress", "Claimed done" and "Confirmed done", and in `RESUME.md` "What the user asked for", "In progress" and "Waiting on the user".
-- **Ice floe:** the same agents drawn as penguins. The button in the panel switches between Cards and Ice floe.
+- **Ice floe:** the chat, its Claude subagents and the agents it started through Orca drawn as penguins. Agents started through Orca are named by tool ("Codex", "Codex 2") and also have their cards under the floe. The button in the panel switches between Cards and Ice floe.
+
+| Ice floe | Checklist |
+|---|---|
+| <img src="screenshots/ice-floe.png" width="360" alt="The Ice floe view: the chat and its three helpers as penguins, with the helpers' cards under it"> | <img src="screenshots/checklist.png" width="360" alt="The Checklist tab, read from the project's TODO.md"> |
 
 ## Claude chats and desk files
 
-For Claude chats the panel can also read "desk files": `~/.claude/mods-state/desk-<sessionId>.json` (format `helper-desk-desk/1`), one per chat. **The Helper Desk mod for Claude Code in this repo does not write these files.** The panel works without them, but shows less for Claude:
+For Claude chats the panel can also read "desk files": `~/.claude/mods-state/desk-<sessionId>.json` (format `helper-desk-desk/1`), one per chat. The [Helper Desk mod for Claude Code](../../claude-mods/helper-desk/) in this repo writes them: install it to get the "With desk files" column. The panel works without them, but shows less for Claude:
 
 | | Without desk files | With desk files |
 |---|---|---|

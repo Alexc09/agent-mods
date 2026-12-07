@@ -479,6 +479,69 @@ export function launchedCard(entry: LaunchedAgentView, now: number, look: LookVi
   }
 }
 
+/**
+ * A penguin on the Ice floe. For an agent started through Orca: `label` is its tool ("Codex") in place of a crew
+ * name, and `standing` is set while it neither works nor is done: waiting for a person, or not in Orca's list.
+ */
+export type FloeHelper = Helper & { label?: string; standing?: 'waiting' | 'unlisted' }
+
+/** Launch key to the label under its penguin. Kept until the agent leaves, as its spot is, so nobody is renamed. */
+const toolLabels = new Map<string, string>()
+
+/** Labels the launched agents by tool; a second one of the same tool is "Codex 2", taking the lowest free number. */
+function assignToolLabels(launched: readonly LaunchedAgentView[]): ReadonlyMap<string, string> {
+  const keys = new Set(launched.map((entry) => launchKey(entry.launch)))
+  for (const key of [...toolLabels.keys()]) if (!keys.has(key)) toolLabels.delete(key)
+  for (const entry of launched) {
+    const key = launchKey(entry.launch)
+    const tool = agentKindName(entry.agent?.agent ?? entry.launch.agent)
+    const kept = toolLabels.get(key)
+    if (kept === tool || kept?.startsWith(`${tool} `)) continue
+    const used = new Set(toolLabels.values())
+    let label = tool
+    for (let n = 2; used.has(label); n++) label = `${tool} ${n}`
+    toolLabels.set(key, label)
+  }
+  return toolLabels
+}
+
+/**
+ * The agents the chat started through Orca as penguins, seated from `firstSeat` on (after the subagents, as their
+ * cards are). Crew member and colour come from the same id as the agent's card; an agent Orca stopped listing
+ * takes that id from its launch, so its penguin does not change clothes while it leaves.
+ */
+export function launchedHelpers(launched: readonly LaunchedAgentView[], firstSeat: number, now: number): FloeHelper[] {
+  const labels = assignToolLabels(launched)
+  return launched.map((entry, index) => {
+    const { launch, agent } = entry
+    const key = launchKey(launch)
+    const card = launchedCard(entry, now)
+    const lookId = agent?.id ?? launch.terminalId ?? launch.toolSessionId ?? launch.sessionId ?? key
+    const isOver = !agent || agent.state === 'done'
+    return {
+      id: key,
+      description: card.title,
+      type: card.who,
+      model: agent?.model ?? '',
+      effort: '',
+      phase: isOver ? 'done' : 'working',
+      startedAt: launch.launchedAtMs,
+      endedAt: entry.doneAtMs ?? now,
+      count: card.count,
+      steps: agent ? stepsOf(agent.steps, 'done', '') : [],
+      tokens: agent?.tokens ?? 0,
+      turnTokens: 0,
+      hasUsage: !!agent?.tokens,
+      seat: firstSeat + index,
+      hue: sigHash(lookId) % HUES.length,
+      crew: crewMascotOf(lookId),
+      stepAt: card.waiting ? agent?.stateStartedAtMs : (agent?.steps.at(-1)?.atMs ?? undefined),
+      label: labels.get(key),
+      standing: !agent ? 'unlisted' : card.waiting ? 'waiting' : undefined
+    }
+  })
+}
+
 /** A steady number from an id (FNV-1a). */
 function sigHash(id: string): number {
   let h = 2166136261

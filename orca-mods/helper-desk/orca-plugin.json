@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "helper-desk",
   "name": "Helper Desk",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Shows the agent chat whose tab is open in Orca (Claude, Codex, Gemini and more) with its steps and plan, its helper agents and the agents it launched, and the project checklist.",
   "engines": {
     "orca": ">=1.4.248"

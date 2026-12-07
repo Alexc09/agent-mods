@@ -6,7 +6,7 @@ import { countdown, dayTime } from '../mod/cron.ts'
 import type { CostPaneSummary, CostPaneTaskRow, Inventory, SchedulePaneJob, SetupItem } from '../mod/types.ts'
 import { DEFAULT_TAB, TAB_INFO, TABS, TOOL_LABELS, type TabId, type ToolId } from '../tabs.ts'
 import { scrub } from '../mod/text.ts'
-import type { OrcaAutomation, Snapshot } from '../protocol.ts'
+import type { OrcaAutomation, ScheduleData, Snapshot } from '../protocol.ts'
 
 import {
   AGENT_NOTE_MAX, LONG, MINUTE, NOTE_MAX, RECENT, SHORT, TAB_LABELS, accent, attr, button, dim, footer, hide, label, line, list, newUi, orcaFirst, readAgo, row, section,
@@ -411,10 +411,10 @@ export const ORCA_NOTE = "Automations Orca itself runs (Orca's Automations page)
 const CODEX_JOBS_NOTE = "Codex's automations (~/.codex/automations). The Codex app runs them while it is open."
 const HERMES_JOBS_NOTE = "Hermes' own scheduler (~/.hermes/cron/jobs.json). Hermes runs them while its gateway is running."
 
-/** The soonest run across the Claude app's tasks and the Codex and Hermes jobs that are on. */
-export function nextOfAll(data: { jobs: SchedulePaneJob[]; toolJobs?: { codex: { data: { name: string; isActive: boolean; nextRunAt: number | null }[] | null }; hermes: { data: { name: string; isActive: boolean; nextRunAt: number | null }[] | null } } }): { name: string; nextRunAt: number | null } | undefined {
-  const tools = [...(data.toolJobs?.codex.data ?? []), ...(data.toolJobs?.hermes.data ?? [])].filter(j => j.isActive)
-  return [...comingUp(data.jobs), ...tools].sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))[0]
+/** The soonest run across the Claude app's tasks, Orca's automations and the Codex and Hermes jobs that are on. */
+export function nextOfAll(data: Pick<ScheduleData, 'jobs' | 'automations'> & Partial<Pick<ScheduleData, 'toolJobs'>>): { name: string; nextRunAt: number | null } | undefined {
+  const others = [...(data.automations ?? []), ...(data.toolJobs?.codex.data ?? []), ...(data.toolJobs?.hermes.data ?? [])].filter(j => j.isActive)
+  return [...comingUp(data.jobs), ...others].sort((a, b) => (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity))[0]
 }
 
 /** Active jobs, soonest first; ones with no known next run last. */

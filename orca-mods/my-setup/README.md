@@ -2,6 +2,17 @@
 
 An Orca sidebar panel that shows your whole coding-agent setup and what it costs: Orca, Claude Code, Codex, Hermes, Gemini, Antigravity, Kimi, Amp and OpenCode. The panel never changes your setup.
 
+<img src="screenshots/cost.png" width="420" alt="The Cost tab: this week's cost for Claude Code, Codex and Hermes, and a chart of the cost per day">
+
+The Cost tab adds up this week's cost across your tools and charts it by day; the grey bars are last week.
+
+| Overview | Agents |
+| --- | --- |
+| <img src="screenshots/overview.png" width="300" alt="The Overview tab: counts for each tool, this week's cost and the next scheduled job"> | <img src="screenshots/agents.png" width="300" alt="The Agents tab: the agents of Orca, Claude Code and Codex"> |
+| What each tool has, this week's cost and the next scheduled job. | The agents of Orca, Claude Code and Codex, with the model each Claude Code agent uses. |
+
+The pictures show a made-up setup.
+
 ## What it shows
 
 Pick a tab from the dropdown at the top.

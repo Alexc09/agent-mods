@@ -30,6 +30,10 @@ In the Claude desktop app: click + next to the prompt box, then Plugins. Choose 
 
 An Orca mod is an Orca plugin: a panel in Orca's sidebar, with a background worker that collects what it shows.
 
+![Helper Desk with agents from three tools, its Ice floe view and Checklist, My setup and Reflect in Orca](orca-mods/screenshots/overview.png)
+
+The pictures show a made-up project and setup.
+
 - [helper-desk](orca-mods/helper-desk/): the agent chat whose tab is open, with its steps and plan, and the project's checklist.
 - [agent-alert](orca-mods/agent-alert/): a status bar item, a notification and a panel when an agent chat on this computer waits for you.
 - [my-setup](orca-mods/my-setup/): your whole coding-agent setup, its estimated cost and its scheduled jobs, for Claude Code, Codex, Orca and other tools.

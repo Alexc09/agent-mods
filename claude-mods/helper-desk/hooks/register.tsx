@@ -3,8 +3,11 @@ import type { BoxProps, ButtonProps, ElementConstructor, EngineInterface, Regist
 import type { BandPlan, CheckItem, Checklist, Helper, HelperPhase, PlanStatus, Step, StepKind } from '../types'
 import { CHECK_FILE, GROUP_ORDER, TODO_FILE, buildChecklist, confirmed, findFile, groupsOf, ticked, type GroupId } from './checklist'
 import { connectorName, splitTool } from './connectors'
+import { DESK_FILE, DESK_KEEP_DONE_MS, DESK_MAX_AGE_MS, DESK_WRITE_MS, cardLead, deskHelpers, deskName, deskText } from './desk-file'
+import { launchesOf, pruneLaunches, type Launch } from './launches'
 import { BAR_VARIANTS, BURST_MS, STEP_MS, burstBarSvg, burstSvg, textFade } from './dissolve'
 import { SAY_MS as FLOE_SAY_MS, floeScene } from './floe'
+import { CRAB_PET, HUES, KIND_COLOR, cardColor, cardPet, clockTime, hueOf, paneTiles, tokenText } from './look'
 import { CREW, DEFAULT_MASCOT, MASCOTS, MASCOT_PX, mascotOf, mascotSvg, type Mascot } from './mascots'
 
 const NAME = 'helper-desk'
@@ -41,6 +44,8 @@ const DESK_NAME: Record<Desk, string> = { cards: 'Cards', floe: 'Ice floe' }
 const CHECKLIST = { plugin: 'helper-desk', key: 'checklist' } as const
 // The pane's tab while a checklist is shown: Agents (the cards or the floe) or Checklist. Per session, not stored.
 const TAB = { plugin: 'helper-desk', key: 'tab' } as const
+// The Orca agents this chat started (./launches); $.state keeps them across a reload.
+const LAUNCHED = { plugin: 'helper-desk', key: 'launched' } as const
 type Tab = 'agents' | 'checklist'
 // Far past any helper's seat, so its bar's SVG ids are its own; an orange pet.
 const MAIN_SEAT = 1000
@@ -77,33 +82,9 @@ const P_DEEP = '#6d28d9'
 const SPIN = ['◐', '◓', '◑', '◒']
 const PULSE = ['●∙∙', '∙●∙', '∙∙●', '∙●∙']
 
-const KIND_COLOR: Record<StepKind, string> = {
-  Command: '#ca8a04',
-  Connector: '#2563eb',
-  'File read': '#16a34a',
-  'File write': '#d97757',
-  Skill: '#9333ea',
-  Web: '#0891b2',
-  Subagent: '#db2777',
-  Tool: '#78716c',
-}
-
 // ---------- Pets: a pixel Claude crab, one body colour per helper ----------
 
 type Px = [x: number, y: number]
-
-// Eight body colours that are easy to tell apart and read on light and dark.
-const HUES: { name: string; color: string }[] = [
-  { name: 'red', color: '#dc2626' },
-  { name: 'orange', color: '#ea580c' },
-  { name: 'yellow', color: '#eab308' },
-  { name: 'green', color: '#16a34a' },
-  { name: 'teal', color: '#0d9488' },
-  { name: 'blue', color: '#2563eb' },
-  { name: 'purple', color: '#9333ea' },
-  { name: 'pink', color: '#db2777' },
-]
-const hueOf = (hue: number) => HUES[((hue % HUES.length) + HUES.length) % HUES.length]!
 
 // Eyes and outline are the same on every pet.
 const EYE = '#2b1d16'
@@ -293,14 +274,6 @@ function describe(tool: string, args: Record<string, unknown>): Step {
   }
 }
 
-function clockTime(ms: number) {
-  const t = Math.max(0, Math.floor(ms / 1000))
-  const h = Math.floor(t / 3600)
-  const m = Math.floor((t % 3600) / 60)
-  const sec = String(t % 60).padStart(2, '0')
-  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
-}
-
 /**
  * The pane header's status: "3 subagents running", or "3 running" where the long one, the view button and Hide
  * would not fit on one row of `width` columns. A button costs its label and 4 (the terminal's `[ label ]`).
@@ -320,12 +293,6 @@ function agentsLabel(n: number, width: number, viewLabel: string) {
   const forms = n ? [`Agents · ${n}`, `Agents ${n}`, 'Agents'] : ['Agents']
   const rest = 4 + 1 + 'Checklist'.length + 1 + (viewLabel.length + 4) + 1 + ('Hide'.length + 4)
   return forms.find(f => f.length + rest <= width) ?? forms[forms.length - 1]!
-}
-
-function tokenText(n: number) {
-  if (n < 1000) return String(n)
-  if (n < 1_000_000) return `${Math.round(n / 1000)}k`
-  return `${(n / 1_000_000).toFixed(1)}M`
 }
 
 /** "claude-opus-5-5" reads "Opus 5.5"; "haiku" reads "Haiku". */
@@ -471,6 +438,7 @@ async function publish($: EngineInterface) {
   // No status line: on desktop it drew over other mods' footer bars. The pane shows the count.
   $.ui.status(undefined)
   syncTimers($)
+  markDesk($)
 }
 
 async function addHelper($: EngineInterface, id: string, description: string, type: string, model: string) {
@@ -527,9 +495,10 @@ async function noteTool($: EngineInterface, id: string, step: Step) {
   if (!helpers.some(x => x.id === id)) await adopt($, id)
   const hp = helpers.find(x => x.id === id)
   if (!hp) return
-  addStep(hp, step)
+  const now = await $.clock.now()
+  addStep(hp, { ...step, at: now })
   // When its live step changed: the Ice floe shows it in a bubble for a while.
-  hp.stepAt = await $.clock.now()
+  hp.stepAt = now
   await publish($)
 }
 
@@ -545,8 +514,8 @@ function addStep(hp: Helper, step: Step) {
 }
 
 /** The main chat's card, working; the turn after a new prompt starts it afresh. */
-async function mainCard($: EngineInterface, turnStart: boolean): Promise<Helper> {
-  const now = await $.clock.now()
+async function mainCard($: EngineInterface, turnStart: boolean, at?: number): Promise<Helper> {
+  const now = at ?? (await $.clock.now())
   // A step's first request starts its turn; a tool call after an ended turn means a new one began unseen.
   if (!main || (freshTurn && (turnStart || main.phase !== 'working'))) {
     freshTurn = false
@@ -575,7 +544,8 @@ async function mainCard($: EngineInterface, turnStart: boolean): Promise<Helper>
 }
 
 async function noteMain($: EngineInterface, step: Step) {
-  addStep(await mainCard($, false), step)
+  const now = await $.clock.now()
+  addStep(await mainCard($, false, now), { ...step, at: now })
   await publish($)
 }
 
@@ -622,6 +592,7 @@ async function setDesk($: EngineInterface, value: Desk) {
   desk = value
   await $.store.set(STORE_DESK, value).catch(err => log($, `save desk: ${String(err)}`))
   await $.state.set(DESK, value)
+  markDesk($)
 }
 
 /** The pane shows running helpers only: a done or failed one bursts over its last BURST_MS and leaves after `ms`. */
@@ -657,6 +628,7 @@ async function removeHelper($: EngineInterface, id: string) {
   const hp = helpers.find(x => x.id === id)
   if (!hp || hp.phase === 'working') return syncTimers($)
   helpers = helpers.filter(x => x.id !== id)
+  keepForDesk($, hp)
   await publish($)
 }
 
@@ -667,9 +639,13 @@ async function setOff($: EngineInterface, value: boolean) {
   if (off) {
     $.ui.status(undefined)
     await $.ui.close({ id: PANE }).catch(() => undefined)
+    deskCooldown?.cancel()
+    deskCooldown = null
+    deskDirty = false
   }
   syncTimers($)
   syncShimmer($)
+  markDesk($)
 }
 
 const HIDE_KEY = `${NAME}:hidden`
@@ -691,6 +667,7 @@ async function readSwitch($: EngineInterface) {
       // The band reads this key, so a change redraws it.
       await $.state.set(HIDDEN, hidden)
       syncShimmer($)
+      markDesk($)
     }
     await setOff($, json[NAME] === false)
   } catch {
@@ -712,6 +689,7 @@ async function setHidden($: EngineInterface, value: boolean) {
   hidden = value
   await $.state.set(HIDDEN, hidden)
   syncShimmer($)
+  markDesk($)
   if (value) await $.ui.close({ id: PANE }).catch(() => undefined)
 }
 
@@ -752,6 +730,9 @@ const DONE_FOLD = 3
 /** The last list drawn, as JSON, and its checkbox items; null before the first read. */
 let checkJson: string | null = null
 let checkItems: CheckItem[] = []
+/** The last list read and the file its items came from, for the desk file. */
+let checkList: Checklist | null = null
+let checkPath: string | null = null
 
 /** The stored checklist, or null for a value of the old shape (a bare item list, up to 1.9.1) a reload left behind. */
 function storedList(value: unknown): Checklist | null {
@@ -765,11 +746,18 @@ async function readChecklist($: EngineInterface) {
   try {
     const start = await $.session.root().catch(() => $.session.cwd())
     const exists = (p: string) => $.fs.exists(p).catch(() => false)
+    const paths: Record<string, string | null> = {}
     const readOf = async (name: string) => {
       const path = await findFile(name, exists, start, home)
+      paths[name] = path
       return path ? String(await $.fs.read(path)) : null
     }
     const list = buildChecklist(await readOf(TODO_FILE), await readOf(CHECK_FILE))
+    const path = list ? paths[list.from] ?? null : null
+    if (path !== checkPath) {
+      checkPath = path
+      markDesk($)
+    }
     const json = JSON.stringify(list)
     if (json === checkJson) return
     const first = checkJson === null
@@ -777,6 +765,8 @@ async function readChecklist($: EngineInterface) {
     const items = list?.items ?? []
     checkJson = json
     checkItems = items
+    checkList = list
+    markDesk($)
     await $.state.set(CHECKLIST, list)
     // No checklist, no Checklist tab: back to Agents.
     if (!list) await $.state.set(TAB, 'agents')
@@ -796,12 +786,153 @@ async function switchPoll($: EngineInterface) {
   await syncPaneOpen($).catch(err => log($, `pane sync: ${String(err)}`))
 }
 
+// ---------- The desk file: what the pane shows, for the Orca plugin (desk-file.ts builds it) ----------
+
+/** The session the desk file is named for, the folder it runs in, and Orca's pane key (env ORCA_PANE_KEY). */
+let deskSession = ''
+let deskCwd = ''
+let orcaPaneKey: string | null = null
+/** True once session.end wrote the last file; a /clear goes on under a new id, found at the next change. */
+let deskEnded = false
+let deskReopening = false
+/** The one-second gap after a write, and whether a change came in during it. */
+let deskCooldown: { cancel: () => void } | null = null
+let deskDirty = false
+/** Writes run one after another, so two never race on the temporary file. */
+let deskChain: Promise<void> = Promise.resolve()
+/** Finished helpers gone from the pane, kept in the file until DESK_KEEP_DONE_MS after they ended. */
+let deskGone: Helper[] = []
+/** The Orca agents this chat started, newest last (./launches). */
+let launched: Launch[] = []
+
+const deskDir = () => `${home}/.claude/mods-state`
+
+/** Writes the whole file to a temporary name, then moves it into place, so a reader never sees half a file. */
+async function writeDesk($: EngineInterface, ended: boolean) {
+  if (!deskSession || !home) return
+  try {
+    const now = await $.clock.now()
+    deskGone = deskGone.filter(hp => now - hp.endedAt < DESK_KEEP_DONE_MS)
+    const text = deskText({
+      sessionId: deskSession,
+      cwd: deskCwd,
+      orcaPaneKey,
+      // The mod is never told the chat's title.
+      title: null,
+      now,
+      ended,
+      main,
+      helpers: deskHelpers(helpers, deskGone, now),
+      plan: plan ? { title: plan.title, steps: plan.steps } : null,
+      checklist: checkList,
+      checklistPath: checkPath,
+      look: { mascot: mainMascot, crew: (await $.state.get(CREW_ON)).value !== false, view: desk, hidden },
+      tiles: paneTiles(helpers, (await $.state.get(COST)).value?.usd ?? null, now),
+      launched: (launched = pruneLaunches(launched, now)),
+    })
+    const path = `${deskDir()}/${deskName(deskSession)}`
+    await $.fs.write(`${path}.tmp`, text)
+    const moved = await $.process.run(['mv', '-f', `${path}.tmp`, path])
+    if (moved.exitCode !== 0) await log($, `write desk: mv exit ${moved.exitCode}: ${moved.stderr}`)
+  } catch (err) {
+    await log($, `write desk: ${String(err)}`)
+  }
+}
+
+function queueDesk($: EngineInterface, ended: boolean) {
+  deskChain = deskChain.then(() => writeDesk($, ended))
+  return deskChain
+}
+
+/** Writes now and starts a one-second gap; a change in the gap is written once when it ends. */
+function flushDesk($: EngineInterface) {
+  deskDirty = false
+  deskCooldown = $.clock.after(DESK_WRITE_MS, () => {
+    deskCooldown = null
+    if (deskDirty && !off && !deskEnded) flushDesk($)
+  })
+  void queueDesk($, false)
+}
+
+/** Something the pane shows changed: write the desk file, at most once a second. Never while the mod is off. */
+function markDesk($: EngineInterface) {
+  if (off || !deskSession || !home) return
+  if (deskEnded) {
+    void reopenDesk($)
+    return
+  }
+  if (deskCooldown) deskDirty = true
+  else flushDesk($)
+}
+
+/** After a /clear the process goes on under a new session id with no session.start: carry on under that id. */
+async function reopenDesk($: EngineInterface) {
+  if (deskReopening) return
+  deskReopening = true
+  try {
+    const id = await $.session.id().catch(() => '')
+    if (!id || id === deskSession) return
+    deskSession = id
+    deskEnded = false
+    markDesk($)
+  } finally {
+    deskReopening = false
+  }
+}
+
+/** The pane dropped a finished helper: the file keeps it, and is written again once it should leave. */
+function keepForDesk($: EngineInterface, hp: Helper) {
+  deskGone = [...deskGone.filter(x => x.id !== hp.id), copy(hp)]
+  $.clock.after(DESK_KEEP_DONE_MS - GONE_MS + 50, () => markDesk($))
+}
+
+/** The session's last write: ended true. */
+async function endDesk($: EngineInterface) {
+  if (off || !deskSession || deskEnded) return
+  deskEnded = true
+  deskCooldown?.cancel()
+  deskCooldown = null
+  deskDirty = false
+  await queueDesk($, true)
+}
+
+/** A finished Bash call of this chat or a subagent: each Orca agent it started joins `launched`, and the desk file is written. */
+async function noteLaunches($: EngineInterface, args: Record<string, unknown>, r: unknown, by: string) {
+  const command = typeof args.command === 'string' ? args.command : ''
+  if (!command.includes('orca')) return
+  const res = r as { isError?: boolean; deny?: string; result?: { stdout?: unknown; backgroundTaskId?: unknown; timedOutAfterMs?: unknown } }
+  const stdout = typeof res.result?.stdout === 'string' ? res.result.stdout : ''
+  // A call that timed out or was moved to the background still started the agents it already printed.
+  const backgrounded = res.result?.backgroundTaskId !== undefined || res.result?.timedOutAfterMs !== undefined
+  const now = await $.clock.now()
+  const found = launchesOf(command, stdout, Boolean((res.isError && !backgrounded) || res.deny), new Date(now).toISOString(), by)
+  if (!found.length) return
+  launched = pruneLaunches([...launched, ...found], now)
+  await $.state.set(LAUNCHED, launched)
+  markDesk($)
+}
+
+/** Deletes desk files of any session left untouched for DESK_MAX_AGE_MS. */
+async function cleanOldDesks($: EngineInterface) {
+  try {
+    const dir = deskDir()
+    if (!(await $.fs.exists(dir))) return
+    const now = await $.clock.now()
+    const old = (await $.fs.list(dir)).filter(f => f.kind === 'file' && DESK_FILE.test(f.name) && f.mtimeMs > 0 && now - f.mtimeMs > DESK_MAX_AGE_MS)
+    if (old.length) await $.process.run(['rm', '-f', ...old.map(f => `${dir}/${f.name}`)])
+  } catch (err) {
+    await log($, `clean desk files: ${String(err)}`)
+  }
+}
+
 // ---------- The plan: one list per chat, also saved to ~/.claude/mods-state/plan-<session id>.json ----------
 
 const PLAN_TOOL = 'mcp__helper-desk__plan'
 const OPEN_LABEL = 'Open Helper Desk'
 const CLOSE_LABEL = 'Close Helper Desk'
-const MIRRORED = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate'])
+// The Claude desktop app's own task list: where it exists the bar follows it, with no plan prompt or nudges.
+const APP_PLAN_TOOL = 'mcp__ccd_turn__update_plan'
+const MIRRORED = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', APP_PLAN_TOOL])
 const PLAN_PROMPT =
   'Your to-do list is the mcp__helper-desk__plan tool (this app has no TodoWrite). The user watches it as a progress bar. ' +
   'For any task that needs 2 or more steps or tool calls, call it first, before other tools, with every step in order and the first one in_progress. ' +
@@ -841,9 +972,13 @@ let turnPlanned = false
 let nudged = false
 let sincePlan = 0
 let staleNudged = false
+// True once this session is seen to have the desktop app's task list (offered to the model, or called).
+let appPlan = false
+let appKeysLogged = false
 
-// A short reminder after a tool's result, read by the model only.
+// A short reminder after a tool's result, read by the model only; never where the app keeps the list.
 function withNudge<R>(r: R): R {
+  if (appPlan) return r
   turnCalls++
   sincePlan++
   const live = !!plan && !planDone && plan.steps.length > 0
@@ -889,6 +1024,7 @@ async function drawPlan($: EngineInterface) {
     : null
   await $.state.set(PLAN, value)
   syncShimmer($)
+  markDesk($)
 }
 
 /** The shimmer clock runs only while a shown plan has a step in progress. */
@@ -975,10 +1111,57 @@ async function planFromTool($: EngineInterface, args: Record<string, unknown>) {
   return `Plan saved: ${doneCount(steps)} of ${steps.length} steps done.`
 }
 
-/** TodoWrite, TaskCreate and TaskUpdate on the main chat feed the same plan. */
+/**
+ * The desktop app's update_plan call as the whole new list, or null when it changes nothing or is malformed.
+ * `items` replaces the list; `advance` completes the step in progress and starts the next pending one;
+ * `done` (1-based) completes those steps and `start` starts one. Numbers out of range are ignored.
+ */
+export function appPlanSteps(args: Record<string, unknown>, current: readonly StepIn[]): StepIn[] | null {
+  if (Array.isArray(args.items)) {
+    const steps: StepIn[] = []
+    for (const it of args.items as unknown[]) {
+      const o = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>
+      const text = typeof o.content === 'string' ? oneLine(o.content) : ''
+      if (text) steps.push({ text, status: isStatus(o.status) ? o.status : 'pending' })
+    }
+    return steps
+  }
+  const steps = current.map(st => ({ ...st }))
+  let changed = false
+  const set = (i: number, status: PlanStatus) => {
+    if (steps[i]!.status !== status) changed = true
+    steps[i] = { ...steps[i]!, status }
+  }
+  if (args.advance === true) {
+    const live = steps.findIndex(st => st.status === 'in_progress')
+    if (live >= 0) set(live, 'completed')
+    let nextUp = steps.findIndex((st, k) => k > live && st.status === 'pending')
+    if (nextUp < 0) nextUp = steps.findIndex(st => st.status === 'pending')
+    if (nextUp >= 0) set(nextUp, 'in_progress')
+    return changed ? steps : null
+  }
+  const at = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= steps.length ? n - 1 : -1)
+  const done = Array.isArray(args.done) ? (args.done as unknown[]) : []
+  if (!done.length && args.start === undefined) return null
+  for (const n of done) {
+    const i = at(n)
+    if (i >= 0) set(i, 'completed')
+  }
+  const start = at(args.start)
+  if (start >= 0) set(start, 'in_progress')
+  return changed ? steps : null
+}
+
+/** TodoWrite, TaskCreate, TaskUpdate and the desktop app's update_plan on the main chat feed the same plan. */
 async function mirror($: EngineInterface, tool: string, args: Record<string, unknown>, r: unknown) {
   const res = (r as { result?: unknown; isError?: boolean; deny?: string } | undefined) ?? {}
   if (res.deny || res.isError) return
+  if (tool === APP_PLAN_TOOL) {
+    const current: StepIn[] = plan ? plan.steps.map(st => ({ text: st.text, status: st.status })) : []
+    const steps = appPlanSteps(args, current)
+    if (steps) await applyPlan($, undefined, steps)
+    return
+  }
   if (tool === 'TodoWrite') {
     const todos = Array.isArray(args.todos) ? (args.todos as unknown[]) : []
     const steps: StepIn[] = []
@@ -1311,6 +1494,10 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     home = $.plugin.root.split('/.claude/')[0] ?? ''
     sessionId = await $.session.id().catch(() => '')
+    deskSession = sessionId
+    deskCwd = e.cwd
+    deskEnded = false
+    orcaPaneKey = (await $.env.get('ORCA_PANE_KEY').catch(() => undefined)) || null
     await $.command.register({ name: 'helpers', description: 'Show the Helper Desk: the task progress bar and one live card per subagent', immediate: true })
     await $.command.register({
       name: 'mascot',
@@ -1368,6 +1555,7 @@ export const register: Register = on => {
     }).catch(err => log($, `register plan tool: ${String(err)}`))
     await readSwitch($)
     if (!off) await readChecklist($)
+    if (!off) void cleanOldDesks($)
     await loadPlan($)
     await syncPaneOpen($).catch(err => log($, `pane sync: ${String(err)}`))
     switcher ??= $.clock.every(SWITCH_MS, () => {
@@ -1375,6 +1563,11 @@ export const register: Register = on => {
     })
     // A reload keeps the drawn copy: carry on from it, less the helpers whose burst had begun
     // (they ended over GONE_MS - BURST_MS ago). One that ended more recently leaves when its GONE_MS is up.
+    // A reload keeps this chat's Orca launches; a copy from before 1.14.0 has none.
+    if (!launched.length) {
+      const { value } = await $.state.get(LAUNCHED)
+      if (Array.isArray(value)) launched = value.map(l => ({ ...l }))
+    }
     if (!helpers.length) {
       const { value } = await $.state.get(HELPERS)
       if (value?.length) {
@@ -1400,6 +1593,13 @@ export const register: Register = on => {
       main = value ? copy(value) : null
       syncTimers($)
     }
+    markDesk($)
+    return next(e)
+  })
+
+  // The desk file's last write says the session ended; it must fit the exit's short time bound.
+  on('session.end', async ($, e, next) => {
+    await endDesk($).catch(err => log($, `end desk: ${String(err)}`))
     return next(e)
   })
 
@@ -1425,6 +1625,7 @@ export const register: Register = on => {
     await $.store.set(STORE_MASCOT, pick.id).catch(err => log($, `save mascot: ${String(err)}`))
     mainMascot = pick.id
     await $.state.set(MASCOT, pick.id)
+    markDesk($)
     return { text: `Main chat mascot is now ${pick.name}.` }
   })
 
@@ -1443,6 +1644,7 @@ export const register: Register = on => {
     const value = ask === 'on'
     await $.store.set(STORE_CREW, value).catch(err => log($, `save crew: ${String(err)}`))
     await $.state.set(CREW_ON, value)
+    markDesk($)
     return { text: value ? 'Crew mode on: subagent cards show the fast-food crew.' : 'Crew mode off: subagent cards show the Claude crabs again.' }
   })
 
@@ -1573,10 +1775,19 @@ export const register: Register = on => {
       staleNudged = false
       return { result: said } as never
     }
+    if (tool === APP_PLAN_TOOL) {
+      appPlan = true
+      if (!appKeysLogged) {
+        appKeysLogged = true
+        void log($, `update_plan event keys: ${Object.keys(args).join(',')}`)
+      }
+    }
     if (off) return next(e)
     if (id) {
       void noteTool($, id, describe(tool, args)).catch(err => log($, `tool: ${String(err)}`))
-      return next(e)
+      const r = await next(e)
+      if (tool === 'Bash') void noteLaunches($, args, r, id).catch(err => log($, `launch: ${String(err)}`))
+      return r
     }
     void noteMain($, describe(tool, args)).catch(err => log($, `main tool: ${String(err)}`))
     if (MIRRORED.has(tool)) {
@@ -1587,6 +1798,7 @@ export const register: Register = on => {
       return r
     }
     const r = await next(e)
+    if (tool === 'Bash') void noteLaunches($, args, r, 'main').catch(err => log($, `launch: ${String(err)}`))
     return withNudge(r)
   })
 
@@ -1601,10 +1813,11 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A short system-prompt section, only while the mod is on.
+  // A short system-prompt section, only while the mod is on and the desktop app's own task list is absent.
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
-    if (off || e.traits.includes('teammate') || e.traits.includes('bare')) return r
+    if (Array.isArray(e.tools) && e.tools.includes(APP_PLAN_TOOL)) appPlan = true
+    if (off || appPlan || e.traits.includes('teammate') || e.traits.includes('bare')) return r
     return { sections: [...r.sections, { id: 'helper-desk:plan', text: PLAN_PROMPT, scope: 'session' as const }] }
   })
 
@@ -1654,14 +1867,7 @@ export const register: Register = on => {
     const running = list.filter(hp => hp.phase === 'working')
 
     // Header tiles over the cards shown: only numbers the engine gave.
-    const tiles: { label: string; value: string }[] = []
-    if (cost.usd !== null) tiles.push({ label: 'Total chat cost', value: `$${cost.usd.toFixed(2)}` })
-    if (list.some(hp => hp.hasUsage)) tiles.push({ label: 'Subagent tokens', value: tokenText(list.reduce((n, hp) => n + hp.tokens + hp.turnTokens, 0)) })
-    if (list.length) {
-      const start = Math.min(...list.map(hp => hp.startedAt))
-      const end = running.length ? Math.max(clk.now, ...running.map(hp => hp.startedAt)) : Math.max(...list.map(hp => hp.endedAt))
-      tiles.push({ label: 'Time', value: clockTime(end - start) })
-    }
+    const tiles = paneTiles(list, cost.usd, clk.now)
     const tileW = tiles.length ? Math.floor((width - (tiles.length - 1)) / tiles.length) : width
 
     // A running pet steps through its frames on the clock tick; a finished one stands still.
@@ -1725,7 +1931,7 @@ export const register: Register = on => {
           {header}
           {floeScene(
             { Box, Text, Svg },
-            { list, main: mainHp, plan, now: clk.now, crewOn, columns: width, burstAt, cardColor: hp => hueOf(hp.hue).color },
+            { list, main: mainHp, plan, now: clk.now, crewOn, columns: width, burstAt, cardColor },
           )}
           {summary}
         </Box>
@@ -1762,9 +1968,8 @@ export const register: Register = on => {
     }
 
     const pet = (hp: Helper) => {
-      if (hp.id === MAIN_ID) return mascotPet(hp, mascotOf(mascotId))
-      const crew = crewOn && hp.crew ? MASCOTS.find(m => m.id === hp.crew) : undefined
-      if (crew) return mascotPet(hp, crew)
+      const petId = cardPet(hp, hp.id === MAIN_ID, mascotId, crewOn)
+      if (petId !== CRAB_PET) return mascotPet(hp, mascotOf(petId))
       const hue = hueOf(hp.hue)
       const frame = frameOf(hp)
       if (Svg) {
@@ -1791,14 +1996,9 @@ export const register: Register = on => {
       const time = clockTime((live ? Math.max(clk.now, hp.startedAt) : hp.endedAt) - hp.startedAt)
       const meta = [hp.hasUsage ? `${tokenText(hp.tokens + hp.turnTokens)} tokens` : '', time].filter(Boolean).join(' · ')
       const who = [hp.type, hp.model, hp.effort].filter(Boolean).join(' · ')
-      const current = hp.steps[hp.steps.length - 1]
       const spin = SPIN[clk.tick % SPIN.length]!
       const pulse = PULSE[clk.tick % PULSE.length]!
-      const lead = live
-        ? `Step ${hp.count} · ${current?.live ?? 'Getting started'}`
-        : hp.phase === 'done'
-          ? `Done · ${hp.count} step${hp.count === 1 ? '' : 's'}`
-          : `Stopped before it finished · ${hp.count} step${hp.count === 1 ? '' : 's'}`
+      const lead = cardLead(hp)
       // Room for the spinner and pulse on a live line.
       const leadW = Math.max(6, cw - (live ? 2 + pulse.length + 1 : 0))
       const history = (live ? hp.steps.slice(0, -1) : hp.steps).slice(-HISTORY)

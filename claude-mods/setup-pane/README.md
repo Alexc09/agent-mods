@@ -6,7 +6,7 @@ It is a mod: a plugin made of Claude Code function hooks. Open it with `/my-setu
 
 ## Screens
 
-Pick a tab from the dropdown at the top of the pane. Figures and task names are blurred in these pictures.
+Pick a tab from the dropdown at the top of the pane. Figures and task names are covered in these pictures.
 
 | Overview | Cost |
 |---|---|

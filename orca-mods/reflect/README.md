@@ -2,6 +2,12 @@
 
 When you correct an agent ("don't…", "never…", "use X instead"), Reflect offers to save the fix as a lasting rule. It works with Claude, Claude Agent Teams, Codex, Antigravity, Kimi, Hermes and Amp in Orca.
 
+<img src="screenshots/offer.png" width="420" alt="The Reflect panel with two offers, each with what you said, the suggested rule and three buttons">
+
+Each offer shows what you said, the suggested rule and where you can save it.
+
+The picture shows a made-up setup.
+
 ## What it shows
 
 A notification, "Save as a rule?", and an offer in the Reflect panel with what you said, the suggested rule and three buttons:

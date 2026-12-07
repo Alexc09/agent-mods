@@ -42,6 +42,7 @@ import {
   checklistTitle,
   groupsOf,
   launchedCard,
+  launchedHelpers,
   mainHelper,
   paneHelpers,
   sessionLabel,
@@ -236,7 +237,8 @@ export function renderPanel(snapshot: DeskSnapshot | null, ui: UiState, now: num
   }
   const list = paneHelpers(session, now)
   // The agents this chat started through Orca: after its subagents, drawn as crew cards that leave like them.
-  const launchedCards = (snapshot.launched ?? []).filter((entry) => !isGone(entry.doneAtMs, now)).map((entry) => launchedCard(entry, now, look))
+  const launched = (snapshot.launched ?? []).filter((entry) => !isGone(entry.doneAtMs, now))
+  const launchedCards = launched.map((entry) => launchedCard(entry, now, look))
   // The header counts them with the subagents: both are agents this chat has working for it.
   const running = list.filter((hp) => hp.phase === 'working').length + launchedCards.filter((card) => card.live).length
   const checks = hasItems(session.checklist) ?? hasItems(snapshot.checklist)
@@ -261,9 +263,10 @@ export function renderPanel(snapshot: DeskSnapshot | null, ui: UiState, now: num
   const launchedHtml = launchedCards.map((card) => cardHtml(card, ui, tick, bodyPx, pics)).join('')
   const bursting = list.some((hp) => burstAt(hp, now) >= 0) || launchedCards.some((card) => card.burstMs >= 0)
   if (view === 'floe') {
+    const penguins = [...list, ...launchedHelpers(launched, session.helpers.length, now)]
     const below = launchedHtml ? `<div class="cards">${launchedHtml}</div>` : ''
     const chat = { isWorking: session.main.phase === 'working', plan: session.plan, crew: look.crew }
-    return frame(`${top}${floeHtml(chat, list, now, width, pics)}${summary}${below}`, bursting)
+    return frame(`${top}${floeHtml(chat, penguins, now, width, pics)}${summary}${below}`, bursting)
   }
   const views = new Map(session.helpers.map((h) => [h.id, h]))
   const main = cardOf(mainHelper(session), session, null, now, look)

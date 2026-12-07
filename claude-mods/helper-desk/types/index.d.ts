@@ -10,6 +10,8 @@ export type Step = {
   dim: string
   /** The same step in plain words for the live line: "Reading pre-outline.md". */
   live: string
+  /** Clock time the step started; missing on steps saved before 1.11.0. */
+  at?: number
 }
 
 export type Helper = {
@@ -67,6 +69,22 @@ export type BandPlan = {
   shown: boolean
 }
 
+/** One agent this chat started through Orca, as the desk file writes it. */
+export type Launch = {
+  /** From --agent: antigravity, codex, claude; null when the command names none (orchestration dispatch). */
+  agent: string | null
+  kind: 'terminal' | 'chat'
+  terminalId: string | null
+  paneKey: string | null
+  sessionId: string | null
+  worktreeId: string | null
+  /** First line of --prompt (else --task-title, --display-name or --spec), at most LAUNCH_TITLE characters. */
+  title: string | null
+  launchedAt: string
+  /** 'main' for the main chat, else the subagent's id. */
+  by: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'helper-desk': {
@@ -103,6 +121,8 @@ declare module 'claude-code' {
       checklist: Checklist | null
       /** The pane's tab while a checklist is shown: 'agents' (default) or 'checklist'. Per session; back to 'agents' when the list goes. */
       tab: 'agents' | 'checklist'
+      /** Added in 1.14.0: the Orca agents this chat started, for the desk file's `launched` list; newest last. */
+      launched: Launch[]
     }
   }
 }

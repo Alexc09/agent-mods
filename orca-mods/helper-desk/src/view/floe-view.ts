@@ -29,9 +29,8 @@ import {
   type Talker
 } from '../mod/floe.ts'
 import { cardColor } from '../mod/look.ts'
-import type { Helper } from '../mod/types.ts'
 import type { PlanView } from '../protocol.ts'
-import { burstAt } from './model.ts'
+import { burstAt, type FloeHelper } from './model.ts'
 
 type Pics = { tag(source: string, w: number, h: number, alt: string, cls?: string): string }
 
@@ -41,7 +40,17 @@ const esc = (text: string) =>
 /** What the floe draws of the chat itself, whatever the agent: whether it works, its plan, and the crew setting. */
 export type FloeChat = { isWorking: boolean; plan: PlanView | null; crew: boolean }
 
-export function floeHtml(chat: FloeChat, list: Helper[], now: number, width: number, pics: Pics): string {
+/** What a launched agent says while it stands idle; the same words as its card. */
+const STANDING_LINE = { waiting: 'Waiting for you', unlisted: 'Not running in Orca now' }
+
+/** A penguin's bubble: the mod's line, except for a launched agent that stands idle or whose steps Orca never sent. */
+function lineOf(hp: FloeHelper, now: number, isBursting: boolean): string | null {
+  if (hp.standing && !isBursting) return STANDING_LINE[hp.standing]
+  if (hp.label && hp.phase === 'done' && hp.count === 0 && !isBursting) return 'Done ✓'
+  return helperLine(hp, now, isBursting)
+}
+
+export function floeHtml(chat: FloeChat, list: FloeHelper[], now: number, width: number, pics: Pics): string {
   const crewOn = chat.crew
   const scale = fitScale(Math.floor(width / CH_PX))
   const W = Math.floor(ART_W * scale)
@@ -55,10 +64,10 @@ export function floeHtml(chat: FloeChat, list: Helper[], now: number, width: num
     return { xp, yp, x: xp * PX, y: yp * PY }
   }
   const spots = assignSpots(list)
-  type Pen = { spot: number; xp: number; yp: number; x: number; y: number; name: string; main: boolean; leaving: number; source: string; alt: string; line: string | null; at: number }
+  type Pen = { spot: number; xp: number; yp: number; x: number; y: number; name: string; main: boolean; isTool: boolean; leaving: number; source: string; alt: string; line: string | null; at: number }
   const pens: Pen[] = []
   const names = new Map<string, string>()
-  for (const hp of list) names.set(hp.id, penguinOf(hp, crewOn, cardColor(hp)).name)
+  for (const hp of list) names.set(hp.id, hp.label ?? penguinOf(hp, crewOn, cardColor(hp)).name)
   const mainPhase = chat.isWorking ? 'working' : 'idle'
   const plan = chat.plan ? { ...chat.plan, shown: true } : null
   pens.push({
@@ -66,34 +75,40 @@ export function floeHtml(chat: FloeChat, list: Helper[], now: number, width: num
     ...at(0),
     name: 'Main',
     main: true,
+    isTool: false,
     leaving: -1,
     source: penguinSvg(MAIN_OUTFIT, mainPhase),
     alt: `Main penguin, ${mainPhase}`,
-    line: mainLine(list, names, plan, now),
+    // An agent Orca does not list may only just be starting: no "Thanks" for it.
+    line: mainLine(list.filter((hp) => hp.standing !== 'unlisted'), names, plan, now),
     at: now
   })
   for (const hp of list) {
     const spot = spots.get(hp.id)
     if (spot === undefined) continue
-    const { name, outfit } = penguinOf(hp, crewOn, cardColor(hp))
+    const { outfit } = penguinOf(hp, crewOn, cardColor(hp))
+    const name = names.get(hp.id)!
     const leaving = hp.phase !== 'working' ? burstAt(hp, now) : -1
     const bursting = leaving >= 0
+    const pose = hp.standing ? 'idle' : hp.phase
     pens.push({
       spot,
       ...at(spot),
       name,
       main: false,
+      isTool: hp.label !== undefined,
       leaving,
-      source: penguinSvg(outfit, bursting ? 'burst' : hp.phase, hp.phase === 'failed' ? 'failed' : 'done'),
-      alt: `${name} penguin, ${bursting ? 'leaving' : hp.phase}`,
-      line: helperLine(hp, now, bursting),
+      source: penguinSvg(outfit, bursting ? 'burst' : pose, hp.phase === 'failed' ? 'failed' : 'done'),
+      alt: `${name} penguin, ${bursting ? 'leaving' : (hp.standing ?? hp.phase)}`,
+      line: lineOf(hp, now, bursting),
       at: hp.phase === 'working' ? (hp.stepAt ?? hp.startedAt) : hp.endedAt
     })
   }
   pens.sort((a, b) => a.spot - b.spot)
   const roomy = namesShown(pens, scale)
   const nameOn = pens.map((p, i) => roomy[i]! && p.leaving < PUFF_MS)
-  const standing: Standing[] = pens.map((p, i) => ({ x: p.x, y: p.y, name: nameOn[i] ? p.name : null, main: p.main }))
+  // `main` here means "no bubble may cover this name": a tool's name says which agent it is, so it outranks a bubble.
+  const standing: Standing[] = pens.map((p, i) => ({ x: p.x, y: p.y, name: nameOn[i] ? p.name : null, main: p.main || p.isTool }))
   const talkers: Talker[] = pens.filter((p) => p.line).map((p) => ({ spot: p.spot, x: p.x, y: p.y, line: p.line!, main: p.main, at: p.at }))
   const bubbles = placeBubbles(talkers, standing, W, scale).sort((a, b) => a.spot - b.spot)
   coveredNames(bubbles, standing, scale).forEach((covered, i) => {

@@ -8,7 +8,7 @@
       "name": "helper-desk",
       "source": "./claude-mods/helper-desk",
       "description": "Helper Desk: a purple task progress bar above the prompt that moves as each to-do item is done, and a side pane that shows only the subagents still running",
-      "version": "1.10.0"
+      "version": "1.15.0"
     },
     {
       "name": "agent-alert",

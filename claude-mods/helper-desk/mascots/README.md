@@ -80,7 +80,7 @@ flame, ember or fries go grey.
   the Main chat card (or the Ice floe) first, with one line under it, "Checklist 6/9 · Now: <first in progress, else
   first to do>" (6 confirmed of 9 items; "2 to check" when only claimed items are left, else "All done"); press it to
   open the Checklist tab. The tab is kept for the chat only. Both files are read only and re-read every 3 s; with
-  nothing to show there are no tabs and the pane is as in 1.8.2.
+  nothing to show there are no tabs.
   - `TODO.md`: top-level `- [ ]` / `- [~]` / `- [x]` items under `## To do`, `## In progress`, `## Claimed done` and
     `## Confirmed done` (indented sub-items, such as earlier attempts under a bug, are skipped; a leading date is
     dropped). The section decides the group, except that an `[x]` still under To do or In progress counts as Claimed
@@ -88,7 +88,7 @@ flame, ember or fries go grey.
     shows "N of M confirmed · K to check". Claimed done items are marked `✓` under **Done, waiting for your check**;
     Confirmed done items `☑` (dimmed) under **Confirmed done**. A tick toasts "Ticked: …"; an item moving from
     Claimed done to Confirmed done toasts "Confirmed: …".
-  - No `TODO.md`: the checkbox items under `RESUME.md`'s `## What the user asked for`, as before: "N of M done",
+  - No `TODO.md`: the checkbox items under `RESUME.md`'s `## What the user asked for`: "N of M done",
     In progress `- [~]`, To do `- [ ]` and Completed `- [x]`.
   - From `RESUME.md` always: every top-level bullet of `## Waiting on the user` (**Waiting on you**) and of
     `## In progress` (**Working on now**), from every section with that heading, in file order; `(none)` is skipped.
